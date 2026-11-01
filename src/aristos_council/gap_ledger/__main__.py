@@ -26,13 +26,15 @@ from typing import Optional
 
 from .. import market_index
 from .backfill import (BACKFILL_MAX_DEFAULT, GATEWAY_RETRY_TIMEOUT_SECONDS, ensure_gateway,
-                       missing_days, run_backfill, within_live_window, write_gateway_down_stub)
+                       missing_days, past_live_cutoff, run_backfill, within_live_window,
+                       write_gateway_down_stub)
 from .bars import YFinanceBars
 from .ibkr import IBKRBars, IBKRUnavailable
 from .config import DEFAULT_CONFIG, DEFAULT_ROOT, DEFAULT_RUN_TIME, GapConfig, at_ny, now_ny
 from .explain import build_runner
 from .ledger import ledger_days, read_all, read_day
 from .news import EODHDNews
+from .nyse_calendar import is_trading_day
 from .outcomes import SessionNotClosed, fill_day, has_market, is_complete
 from .run import format_report, run_screen
 from .score import score
@@ -123,6 +125,20 @@ def cmd_run(args) -> int:
     is_scheduled_today = args.date is None
     day = _parse_date(args.date) if args.date else now_ny().date()
     run_at = at_ny(day, _parse_time(args.at) if args.at else DEFAULT_RUN_TIME)
+
+    # GAP-LEDGER-RELIABILITY-1 - the two cheapest refusals come FIRST, before the index is read, the
+    # gateway is waited for (up to 10 minutes) or anything is backfilled, and neither writes a
+    # ledger file. Calendar before gateway: a weekend or holiday used to wait out the gateway and
+    # then write a "NOT RUN, ibkr unreachable" stub for a day that has no market (Sat 2026-10-31).
+    # Then the cutoff: after 09:25 ET a live scan would see post-open prices (2026-10-27..29).
+    # Late catch-up of PAST days stays available through the `catch-up` command.
+    if is_scheduled_today and not args.no_backfill:
+        if not is_trading_day(day):
+            _say(f"Gap Ledger {day.isoformat()} NYSE CLOSED: not a trading day, nothing to screen.")
+            return 0
+        if past_live_cutoff(now_ny()):
+            _say("REFUSED: after 09:25 ET, live scan skipped")
+            return 0
 
     try:
         if args.tickers:

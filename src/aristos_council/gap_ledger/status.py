@@ -33,6 +33,7 @@ from ..todoist_client import deliver_alert as _deliver
 STATE_FILE = "data/local/gap_ledger_status.json"
 TITLE_PREFIX = "Gap Ledger STATUS"
 IBKR_UNAVAILABLE_TEXT = "IBKR UNAVAILABLE"
+REFUSED_MARKER = "REFUSED: after 09:25 ET"   # printed by cmd_run (GAP-LEDGER-RELIABILITY-1)
 REASON_LINES = 3                      # how much of the log's tail a failure quotes
 
 
@@ -111,6 +112,11 @@ def describe(facts: RunFacts, *, root: str | Path = DEFAULT_ROOT) -> tuple[str, 
     if not is_trading_day(day) and led is None and facts.exit_code in (0, None) \
             and not facts.timed_out:
         head, ibkr_text, detail = "NYSE CLOSED", "", "market closed today, nothing to screen"
+    elif REFUSED_MARKER in text and not ran:
+        # A late start the run itself declined (it saw post-open prices coming) is a decision, not a
+        # crash: it must not read as FAILED. A day that already RAN is never overwritten by it.
+        head, ibkr_text, detail = ("REFUSED (late start)", "",
+                                   "live scan skipped, the run started after 09:25 ET")
     elif ran:
         ibkr_down = bool(led["banner"]) or IBKR_UNAVAILABLE_TEXT in text
         n, v = led["candidates"], led["verified"]

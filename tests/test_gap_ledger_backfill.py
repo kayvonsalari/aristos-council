@@ -428,21 +428,111 @@ def test_cmd_run_writes_a_stub_and_alert_and_never_screens_when_the_gateway_stay
     assert len(todoist.tasks) == 1
 
 
-def test_cmd_run_stops_after_backfilling_when_outside_the_live_window(monkeypatch, tmp_path,
-                                                                       capsys):
+def test_cmd_run_stops_after_backfilling_when_before_the_live_window(monkeypatch, tmp_path,
+                                                                     capsys):
     ibkr = FakeIBKR(bars={})
     bars = FakeBars()
     cli = _patch_cli(monkeypatch, tmp_path, ibkr=ibkr, bars=bars)
     called_run_screen = []
     monkeypatch.setattr(cli, "run_screen", lambda **kw: called_run_screen.append(1))
-    late = at_ny(DAY, time(11, 0))                       # well past the 45-minute tolerance
-    monkeypatch.setattr(cli, "now_ny", lambda: late)
-    monkeypatch.setattr(bf, "now_ny", lambda: late)
+    early = at_ny(DAY, time(8, 0))                       # before the 09:00 window opens
+    monkeypatch.setattr(cli, "now_ny", lambda: early)
+    monkeypatch.setattr(bf, "now_ny", lambda: early)
 
     code = cli.main(["--root", str(tmp_path), "run"])
     out = capsys.readouterr().out
     assert code == 0 and not called_run_screen
     assert "outside live window, backfill only" in out
+
+
+# =========================================================================== #
+# GAP-LEDGER-RELIABILITY-1 - the 09:25 ET cutoff and the calendar-first check
+# (found 2026-10-31: three runs 27-29 Oct began at 10:00-13:29 ET in the clock-change week, and a
+# Saturday run waited for the gateway and wrote a "NOT RUN" stub for a day with no market)
+# =========================================================================== #
+def test_live_cutoff_is_separate_from_the_window_constant():
+    assert bf.LIVE_CUTOFF == time(9, 25)
+    assert bf.LIVE_WINDOW_TOLERANCE_MINUTES == 45        # untouched
+
+
+def test_past_live_cutoff_boundary():
+    assert not bf.past_live_cutoff(at_ny(DAY, time(9, 24)))
+    assert not bf.past_live_cutoff(at_ny(DAY, time(9, 25)))        # exactly 09:25:00 is on time
+    assert bf.past_live_cutoff(at_ny(DAY, time(9, 26)))
+    assert bf.past_live_cutoff(at_ny(DAY, time(17, 0)))
+    # reads the New York clock whatever zone the datetime carries (Berlin: 15:30 CET = 09:30 EST)
+    from zoneinfo import ZoneInfo
+    assert bf.past_live_cutoff(datetime(2026, 11, 2, 15, 30, tzinfo=ZoneInfo("Europe/Berlin")))
+    assert not bf.past_live_cutoff(datetime(2026, 11, 2, 15, 20, tzinfo=ZoneInfo("Europe/Berlin")))
+
+
+def test_cmd_run_at_09_24_proceeds_to_screen(monkeypatch, tmp_path, capsys):
+    from aristos_council.gap_ledger.run import RunResult
+    write_day(DAY, [], root=tmp_path)
+    cli = _patch_cli(monkeypatch, tmp_path, ibkr=FakeIBKR(bars={}))
+    called = []
+    monkeypatch.setattr(cli, "run_screen",
+                        lambda **kw: (called.append(1), RunResult(day=DAY, run_at=at_ny(DAY, time(9, 0))))[1])
+    t = at_ny(DAY, time(9, 24))
+    monkeypatch.setattr(cli, "now_ny", lambda: t)
+    monkeypatch.setattr(bf, "now_ny", lambda: t)
+    assert cli.main(["--root", str(tmp_path), "run"]) == 0
+    assert len(called) == 1 and "REFUSED" not in capsys.readouterr().out
+
+
+def test_cmd_run_at_09_26_refuses_before_gateway_backfill_or_any_file(monkeypatch, tmp_path,
+                                                                       capsys):
+    ibkr = FakeIBKR(unreachable=True)                     # would wait 10 min and write a stub
+    cli = _patch_cli(monkeypatch, tmp_path, ibkr=ibkr)
+    called = []
+    monkeypatch.setattr(cli, "run_screen", lambda **kw: called.append(1))
+    monkeypatch.setattr(cli, "run_backfill", lambda **kw: called.append("backfill"))
+    t = at_ny(DAY, time(9, 26))
+    monkeypatch.setattr(cli, "now_ny", lambda: t)
+    code = cli.main(["--root", str(tmp_path), "run"])
+    assert code == 0 and not called
+    assert "REFUSED: after 09:25 ET, live scan skipped" in capsys.readouterr().out
+    assert ibkr.ping_calls == 0 and not ibkr.calls
+    assert not list(tmp_path.glob("*.csv"))               # no ledger file, not even a stub
+
+
+def test_cmd_run_on_a_saturday_exits_cleanly_before_any_gateway_call(monkeypatch, tmp_path,
+                                                                      capsys):
+    saturday = date(2026, 10, 31)
+    assert saturday.weekday() == 5
+    ibkr = FakeIBKR(unreachable=True)
+    cli = _patch_cli(monkeypatch, tmp_path, ibkr=ibkr)
+    monkeypatch.setattr(cli, "run_screen", lambda **kw: pytest.fail("screened on a Saturday"))
+    t = at_ny(saturday, time(7, 18))                      # the real 2026-10-31 start, 12:18 Berlin
+    monkeypatch.setattr(cli, "now_ny", lambda: t)
+    code = cli.main(["--root", str(tmp_path), "run"])
+    out = capsys.readouterr().out
+    assert code == 0 and "NYSE CLOSED" in out and "NOT RUN" not in out
+    assert ibkr.ping_calls == 0 and not ibkr.calls
+    assert not list(tmp_path.glob("*.csv"))
+
+
+def test_cmd_run_on_a_holiday_exits_cleanly_before_any_gateway_call(monkeypatch, tmp_path, capsys):
+    thanksgiving = date(2026, 11, 26)
+    ibkr = FakeIBKR(unreachable=True)
+    cli = _patch_cli(monkeypatch, tmp_path, ibkr=ibkr)
+    t = at_ny(thanksgiving, time(9, 0))
+    monkeypatch.setattr(cli, "now_ny", lambda: t)
+    assert cli.main(["--root", str(tmp_path), "run"]) == 0
+    assert ibkr.ping_calls == 0 and not list(tmp_path.glob("*.csv"))
+
+
+def test_an_explicit_date_run_is_not_subject_to_the_cutoff(monkeypatch, tmp_path):
+    """--date is a targeted manual re-screen of a past morning; the guard is for the scheduled run."""
+    from aristos_council.gap_ledger.run import RunResult
+    cli = _patch_cli(monkeypatch, tmp_path, ibkr=FakeIBKR(bars={}))
+    called = []
+    monkeypatch.setattr(cli, "run_screen",
+                        lambda **kw: (called.append(1), RunResult(day=DAY, run_at=at_ny(DAY, time(9, 0))))[1])
+    t = at_ny(DAY, time(14, 0))
+    monkeypatch.setattr(cli, "now_ny", lambda: t)
+    assert cli.main(["--root", str(tmp_path), "run", "--date", DAY.isoformat()]) == 0
+    assert len(called) == 1
 
 
 def test_cmd_run_screens_live_as_before_inside_the_window_with_nothing_missing(

@@ -174,6 +174,21 @@ def test_closed_market_day_is_not_called_a_failure(tmp_path):
     assert "NYSE CLOSED" in title and "FAILED" not in title
 
 
+def test_a_refused_late_start_is_reported_as_refused_not_failed(tmp_path):
+    """GAP-LEDGER-RELIABILITY-1: the run declined a post-open start on purpose."""
+    log = "REFUSED: after 09:25 ET, live scan skipped\n"
+    client, title, _ = _post(tmp_path, exit_code=0, log_text=log)
+    assert "REFUSED (late start)" in title and "FAILED" not in title
+    body = list(client.tasks.values())[0][1]
+    assert "Result: REFUSED (late start)" in body
+
+
+def test_a_late_refusal_never_overwrites_a_day_that_already_ran(tmp_path):
+    _write(tmp_path / "ledger", DAY, n_ibkr=3)
+    _, title, _ = _post(tmp_path, exit_code=0, log_text="REFUSED: after 09:25 ET, live scan skipped\n")
+    assert "RAN: 3 candidate(s) found" in title and "REFUSED" not in title
+
+
 def test_cli_status_posts_and_prints(tmp_path, monkeypatch, capsys):
     from aristos_council.gap_ledger import __main__ as cli
     root = tmp_path / "ledger"

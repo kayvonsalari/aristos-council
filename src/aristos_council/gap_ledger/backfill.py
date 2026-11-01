@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -58,6 +58,11 @@ GATEWAY_UNREACHABLE = "ibkr unreachable"
 FIELD_UNAVAILABLE_REASON = "some field(s) could not be sourced from IBKR or yfinance"
 IBKR_WENT_AWAY_REASON = "IBKR went away partway through the backfill"
 LIVE_WINDOW_TOLERANCE_MINUTES = 45          # GAP-BACKFILL-1 4
+# GAP-LEDGER-RELIABILITY-1 - a SEPARATE, stricter bound than the window above: a scheduled run that
+# starts after this New York time refuses to screen, because the 09:30 open is five minutes away
+# and anything read later is not a pre-market read. (Found 2026-10-31: in the clock-change week
+# the 15:00 Berlin task was 10:00 ET.) The 45-minute window is deliberately left as it was.
+LIVE_CUTOFF = time(9, 25)
 BACKFILL_MAX_DEFAULT = 15                   # GAP-BACKFILL-1 2
 GATEWAY_RETRY_TIMEOUT_SECONDS = 600.0       # GAP-BACKFILL-1 7a — up to 10 minutes
 GATEWAY_RETRY_INTERVAL_SECONDS = 60.0       # retry every 60s
@@ -100,6 +105,13 @@ def within_live_window(now: datetime, *, scheduled=DEFAULT_RUN_TIME,
     now_ny = now.astimezone(NY)
     start = at_ny(now_ny.date(), scheduled)
     return start <= now_ny <= start + timedelta(minutes=tolerance_minutes)
+
+
+def past_live_cutoff(now: datetime, *, cutoff: time = LIVE_CUTOFF) -> bool:
+    """Is ``now`` (on the market's clock) later than ``cutoff`` on its own New York date?
+    Pure: the caller decides what to do. Exactly 09:25:00 is still on time."""
+    now_ny = now.astimezone(NY)
+    return now_ny > at_ny(now_ny.date(), cutoff)
 
 
 # =========================================================================== #
