@@ -80,7 +80,11 @@ def test_a_bad_run_time_stops_with_a_message():
     assert "HH:MM in New York time" in str(caught.value)
 
 
-def test_run_with_no_index_and_no_ticker_file_exits_two_with_advice(tmp_path, capsys):
+def test_run_with_no_index_and_no_ticker_file_exits_two_with_advice(tmp_path, capsys,
+                                                                    monkeypatch):
+    # Pinned to a trading morning: the scheduled-run guards (NYSE calendar, 09:25 ET cutoff) read
+    # the wall clock, and this test is about the missing index, not about what day it is.
+    monkeypatch.setattr(cli, "now_ny", lambda: at_ny(DAY, time(9, 0)))
     missing = tmp_path / "market_index.yaml"
     missing.write_text(f"exchanges: [US]\nroot: {tmp_path.as_posix()}/nothing\n",
                        encoding="utf-8")
