@@ -24,7 +24,7 @@
 # Installed as the task's action by scripts/register_paper_trade_tasks.ps1.
 
 param(
-    [double]$TimeoutMinutes = 50,
+    [double]$TimeoutMinutes = 105,   # was 50: pacing-bound runs of 66-176 IBKR names need 50-90 min (2026-10-07/21/22 kills)
     [string]$RunArgs = "run --backfill-max 0",
     [string]$StatusExtraArgs = ""
 )
