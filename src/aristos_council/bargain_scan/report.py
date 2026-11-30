@@ -15,7 +15,7 @@ from . import rules
 from .config import Config
 from .pipeline import ScanResult
 
-KEEP_FIELDS = ("ticker", "yahoo", "name", "long_name", "region", "home_country", "size_eur_m",
+KEEP_FIELDS = ("ticker", "yahoo", "name", "long_name", "region", "home_country", "sector", "size_eur_m",
                "size_group", "price", "price_date", "pct_below_high", "week_change_pct",
                "fc_change_pct", "fwd_pe", "avg_pe", "fwd_vs_avg_pct", "pe_years",
                "analyst_upside_pct", "n_analysts", "chip_ai", "owned", "rank", "flags",
@@ -114,15 +114,29 @@ def _pct(value, signed=True) -> str:
     return f"{value:+.0f}%" if signed else f"{value:.0f}%"
 
 
-def headline(changes: Changes) -> str:
-    """The one sentence worth reading, chosen by rule: a holding or list member that dropped
-    hard comes first, then the strongest new name, then departures."""
+def _fell_sentence(row: dict, total: int) -> str:
+    more = f" ({total - 1} other list companies also fell 10% or more.)" if total > 1 else ""
+    return (f"{display_name(row)}{_tags(row)} fell {-row['week_change_pct']:.0f}% this week and is now "
+            f"{row['pct_below_high']:.0f}% below its one-year high.{more}")
+
+
+def headline(changes: Changes, flagged: Optional[list] = None) -> str:
+    """The one sentence worth reading, chosen by rule: a list company the owner holds that
+    dropped hard, then a holding flagged as a possible switch, then any list company that
+    dropped hard, then the strongest new name, then departures."""
+    owned_fell = [r for r in changes.fell if r.get("owned")]
+    if owned_fell:
+        return _fell_sentence(owned_fell[0], len(changes.fell))
+    if flagged:
+        first = flagged[0]
+        others = len({f["holding"].get("yahoo") for f in flagged}) - 1
+        more = (f" ({others} other holdings are flagged too.)" if others > 1 else
+                " (One other holding is flagged too.)" if others == 1 else "")
+        return (f"{display_name(first['holding'])}, which you hold, is worth a look: it scores clearly "
+                f"weaker than {display_name(first['alternative'])}, a bargain-list company in the "
+                f"{first['basis']}.{more}")
     if changes.fell:
-        owned = [r for r in changes.fell if r.get("owned")]
-        row = (owned or changes.fell)[0]
-        more = f" ({len(changes.fell) - 1} other list companies also fell 10% or more.)" if len(changes.fell) > 1 else ""
-        return (f"{display_name(row)}{_tags(row)} fell {-row['week_change_pct']:.0f}% this week and is now "
-                f"{row['pct_below_high']:.0f}% below its one-year high.{more}")
+        return _fell_sentence(changes.fell[0], len(changes.fell))
     if changes.new:
         solid = [r for r in changes.new if not r.get("chip_ai") and (r.get("n_analysts") or 0) >= 3
                  and not any("too good" in f or "differs" in f for f in r.get("flags") or [])]
@@ -136,20 +150,25 @@ def headline(changes: Changes) -> str:
     return "Nothing changed on the list this week."
 
 
-def counts_line(changes: Changes) -> str:
-    return (f"New: {len(changes.new)} · Left: {len(changes.left)} · "
+def counts_line(changes: Changes, flagged: Optional[int] = None) -> str:
+    """``flagged`` is the number of holdings flagged, or None when the holdings check did not run."""
+    line = (f"New: {len(changes.new)} · Left: {len(changes.left)} · "
             f"Fell 10% or more this week: {len(changes.fell)}")
+    return line if flagged is None else f"{line} · Holdings flagged: {flagged}"
 
 
 def render(result: ScanResult, changes: Changes, cfg: Config, *, why: Optional[dict] = None,
-           why_note: str = "", dry_run: bool = False) -> str:
+           why_note: str = "", dry_run: bool = False, flagged: Optional[list] = None) -> str:
+    """The plain-text record of the list's changes. The PDF (``pdf.py``) is what the owner reads;
+    this file is kept beside it. ``flagged`` is the holdings check's list, None when it did not run."""
     why = why or {}
     day = result.today
+    counts = counts_line(changes, None if flagged is None else len({f['holding'].get('yahoo') for f in flagged}))
     out = [f"# Weekly bargain scan – {day.isoformat()}" + (" (dry run)" if dry_run else ""), "",
-           f"**{headline(changes)}**", ""]
+           f"**{headline(changes, flagged)}**", ""]
     funnel = result.funnel
     since = f"the scan of {changes.previous_date}" if changes.previous_date else "no earlier scan"
-    out.append(f"{counts_line(changes)}. Compared with {since}. "
+    out.append(f"{counts}. Compared with {since}. "
                f"{funnel.get('passing', 0)} companies pass every test now ({changes.previous_count} before), "
                f"out of {funnel.get('liquid', 0):,} that trade enough to be screened.")
     out.append("")

@@ -239,12 +239,12 @@ class FakeSources:
         return pd.DataFrame([dict(ticker=t, yahoo_ticker=t.split(".")[0], name=n, market="NYSE",
                                   country="KR" if t.endswith(".KQ") else "US", currency="USD",
                                   sector="Technology", industry="Semiconductors" if "CHIP" in t else "Software",
-                                  gics_industry="", market_cap_usd=5e9)
+                                  gics_industry="", market_cap_usd=5e9, isin="ISIN-" + t)
                              for t, n in (("AAA.US", "Alpha Inc"), ("BBB.US", "Beta Inc"), ("CCC.US", "Gamma Inc"),
                                           ("CHIP.US", "Chipco"), ("FLAT.US", "Flat Inc"), ("THIN.US", "Thin Inc"),
                                           ("033500.KQ", "Dongsung FineTec"))])
 
-    def daily(self, tickers):
+    def daily(self, tickers, cache="prices"):
         closes = pd.DataFrame({t: _series(100, self.falls.get(t, 60)) for t in tickers})
         volumes = pd.DataFrame({t: pd.Series(10.0 if t == "THIN" else 1e5, index=DAYS) for t in tickers})
         return closes, volumes
@@ -403,9 +403,9 @@ def test_title_and_description_wording():
     assert deliver.task_title(TODAY, state="STOPPED").startswith("STOPPED – Weekly bargain scan")
     assert deliver.task_title(TODAY, state="FAILED").startswith("FAILED")
     body = deliver.task_description(headline="X fell 12%.", counts="New: 1 · Left: 0 · Fell 10% or more this week: 1",
-                                    report_path=r"C:\r.md", problem="Stopped early: the stop was reached.")
+                                    problem="Stopped early: the stop was reached.")
     assert body.split("\n\n") == ["Stopped early: the stop was reached.", "**X fell 12%.**",
-                                  "New: 1 · Left: 0 · Fell 10% or more this week: 1", r"Report: C:\r.md"]
+                                  "New: 1 · Left: 0 · Fell 10% or more this week: 1"]
 
 
 def test_task_is_created_in_finances_due_that_day_and_updated_on_a_rerun():

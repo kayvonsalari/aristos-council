@@ -57,11 +57,27 @@ says so.
 
 ## The report
 
-`data/local/bargain_scan/reports/bargain_scan_<date>.md`, and one Todoist task in the project
-**Finances**, due that day, titled `Weekly bargain scan – <date>`. The task holds the one bold
-sentence, the three counts and the path of the report. The title starts with `STOPPED` when a
-unit limit was reached and with `FAILED` when the scan did not finish, with the reason in one
-line.
+One Todoist task per run in the project **Finances**, due that day, titled
+`Weekly bargain scan – <date>`. Its description holds only the one bold sentence worth reading
+and the counts (new / left the list / fell 10% or more / holdings flagged). Everything else is in
+a PDF attached to the task (as a comment: that is where Todoist keeps files). The title starts
+with `STOPPED` when a unit limit was reached and with `FAILED` when the scan did not finish, with
+the reason in one line. A rerun on the same day updates the task and replaces the PDF.
+
+The PDF, in this order:
+
+1. Page 1: the bold sentence, the counts, and the holdings flagged "worth a look: possible
+   switch", each above the bargain-list company it is compared with.
+2. New names on the list, names that left, drops of 10% or more in one week.
+3. Every holding's scores, the funds that were skipped, and what could not be scored.
+4. Units spent and how the screen narrowed.
+
+PDFs are kept in `data/local/bargain_scan/reports/` (never committed), which the weekly backup
+copies. A text copy of the list's changes (`bargain_scan_<date>.md`) is written beside each.
+
+Todoist's Free plan accepts files of up to 5 MB through its API (checked against the owner's
+account on 2026-11-30); the PDF is well under 100 KB. If the upload is refused, the task says so
+and gives the path of the saved PDF.
 
 A company that could not be checked this week (Yahoo returned no accounts, a lookup is owed)
 has **not** left the list: it is kept, named as unchecked, and dropped only after four such
@@ -71,14 +87,75 @@ The Todoist token is read from outside the repository: `%USERPROFILE%\.aristos\t
 (one line), or the `TODOIST_API_TOKEN` environment variable. The repository's `.env` is not used
 for it.
 
+## The holdings check
+
+Every weekly run also scores the owner's own single stocks. Screened by maths, not a
+recommendation.
+
+**Where the holdings come from.** One local file, `data/local/bargain_scan/holdings.csv` (never
+committed). It is rebuilt from broker exports dropped into `data/local/bargain_scan/holdings_in/`:
+
+```
+python -m aristos_council.bargain_scan import-holdings
+```
+
+Two formats are read: an Interactive Brokers activity statement (CSV) and an Interactive Investor
+portfolio export (the file's name becomes the account name, e.g. `second account.csv`). Files are only
+read; nothing connects to a broker and there is no order code. No amount is kept: only each
+position's gain or loss in percent on the day of the export. The holdings are therefore as
+current as the newest export; the PDF states the date.
+
+The file's columns `yahoo`, `eodhd`, `chip_ai` and `note` are the owner's and survive a new
+import. `yahoo` names the market ticker to score when the index cannot match the holding by its
+ISIN (a depositary receipt is scored on the ordinary share). A holding with no ticker is listed
+as "could not be scored", never guessed.
+
+**What is scored.** Single stocks only; funds and ETFs are listed as skipped. The four measures
+are the screen's own: fall from the one-year high, change in next year's profit forecast, price
+over expected profit against the company's own average, and analysts' upside. A measure that
+cannot be computed is "n/a" with the reason.
+
+**When a holding is flagged "worth a look: possible switch".** Only when a company on the bargain
+list, in the same sector or the same region, is better on **all three** measures below, by at
+least these margins (in `data/bargain_scan.yaml`, under `holdings`). If either company lacks a
+measure there is no flag: "could not compare" is not "weaker".
+
+| Measure | The alternative must be better by |
+|---|---|
+| Change in next year's profit forecast | 5 percentage points |
+| Price over expected profit against its own average | 15 points lower |
+| Analysts' upside | 15 points higher |
+
+The fall from the one-year high is shown for both and decides nothing. A holding whose own
+ratio carries a caution ("too good to be true", "differs from Yahoo") is not flagged: its figures
+are in doubt. An alternative needs at
+least 3 analysts, no "too good to be true" or "differs from Yahoo" caution, and must not be a
+company the owner already holds. The closest match is shown: same sector and region, then same
+sector, then same region; a chip or AI company only when there is no other.
+
+**Gain or loss.** For each holding the PDF says whether selling would mean a gain (taxable gain),
+a loss (usable loss) or about break-even (within 2%), or "price unknown" when the export gave no
+purchase price. The figure is the export's own gain or loss, moved on by the share price since
+the export date; it ignores currency moves since then and is shown as "about".
+
+**Chip and AI names** are flagged from the rule file's list, the industry label, and the
+`chip_ai` column of the holdings file.
+
+**Cost.** A holding needs one EODHD lookup (10 units) the first time, then none for 400 days.
+Holdings are looked up before the scan's own companies and count against the same 500-unit stop.
+
 ## Running it
 
 ```
-python -m aristos_council.bargain_scan run             # the weekly scan
+python -m aristos_council.bargain_scan run             # the weekly scan, holdings check included
 python -m aristos_council.bargain_scan run --dry-run   # no EODHD units, no Todoist, no list saved
-python -m aristos_council.bargain_scan status          # unit count, last list, token file
+python -m aristos_council.bargain_scan status          # unit count, last list, token file, holdings file
+python -m aristos_council.bargain_scan import-holdings # rebuild the holdings file from broker exports
+python -m aristos_council.bargain_scan sample          # a PDF on made-up companies (free); --send posts it as a TEST task
 python -m aristos_council.bargain_scan fill --max-units N   # one-off: fetch missing histories only
 ```
+
+The PDF needs `reportlab` (`pip install -e ".[yfinance,bargain_scan]"`).
 
 ## The schedule
 
@@ -92,9 +169,12 @@ do the scanning; run it once by hand (and again after moving the repository):
 
 Both wake the machine and start as soon as possible after a missed start.
 
+The tasks exist only after the script has been run. Until 2026-11-30 it never had been, so no
+scan ran and no Todoist task appeared. To check: `Get-ScheduledTask -TaskName "Weekly bargain scan*"`.
+
 ## Restoring on another machine
 
-1. Clone the repository and install it (`pip install -e ".[yfinance]"`).
+1. Clone the repository and install it (`pip install -e ".[yfinance,bargain_scan]"`).
 2. Put the EODHD key in the local `.env` and the Todoist token in
    `%USERPROFILE%\.aristos\todoist_token.txt`.
 3. Build or copy the market index (`docs/MARKET_INDEX.md`).

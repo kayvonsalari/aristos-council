@@ -54,10 +54,23 @@ class Why:
 
 
 @dataclass(frozen=True)
+class HoldingsRule:
+    """When a holding is "worth a look: possible switch". See docs/BARGAIN_SCAN.md."""
+    enabled: bool = True
+    forecast_margin_pts: float = 5.0       # the alternative's forecast change is better by at least this
+    valuation_margin_pts: float = 15.0     # ... its price against its own average is lower by at least this
+    upside_margin_pts: float = 15.0        # ... its analyst upside is higher by at least this
+    min_measures: int = 3                  # measures both companies must have (there are three)
+    min_analysts_alternative: int = 3      # an alternative followed by fewer analysts is not offered
+    breakeven_band_pct: float = 2.0        # a gain or loss smaller than this reads "about break-even"
+
+
+@dataclass(frozen=True)
 class Config:
     thresholds: Thresholds = field(default_factory=Thresholds)
     units: Units = field(default_factory=Units)
     why: Why = field(default_factory=Why)
+    holdings: HoldingsRule = field(default_factory=HoldingsRule)
     regions: dict = field(default_factory=dict)            # region -> listing country codes
     home_countries: dict = field(default_factory=dict)     # region -> Yahoo country names
     offshore_seats: tuple = ()
@@ -92,6 +105,7 @@ def load_config(path: Optional[Path] = None) -> Config:
         thresholds=Thresholds(**(raw.get("thresholds") or {})),
         units=Units(**(raw.get("units") or {})),
         why=Why(**(raw.get("why") or {})),
+        holdings=HoldingsRule(**(raw.get("holdings") or {})),
         regions={k: [str(c) for c in v] for k, v in (raw.get("regions") or {}).items()},
         home_countries=dict(raw.get("home_countries") or {}),
         offshore_seats=tuple(raw.get("offshore_seats") or ()),

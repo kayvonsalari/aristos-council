@@ -177,6 +177,7 @@ def run_scan(cfg: Config, sources, store: Store, ledger: UnitLedger, *, today: d
         row["coverage"] = rules.coverage(document)
         row["_info_doc"] = document
         row["home_country"] = info.get("country") or ""
+        row["sector"] = info.get("sector") or row.get("sector")    # Yahoo's label, as the holdings check uses
         row["long_name"] = info.get("longName") or row["name"]
         row["price_ccy"] = info.get("currency") or ""
         row["accounts_ccy"] = info.get("financialCurrency") or row["price_ccy"]

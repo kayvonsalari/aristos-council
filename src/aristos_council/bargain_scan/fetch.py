@@ -30,7 +30,7 @@ EODHD_FILTER = ("Earnings::Trend,Earnings::Annual,General::CurrencyCode,General:
                 "General::Name,AnalystRatings")
 ADR_PATTERN = r"\bADR\b|American Deposit|Depositary|\bADS\b"
 UNIVERSE_COLUMNS = ["ticker", "yahoo_ticker", "name", "market", "country", "currency", "sector",
-                    "industry", "gics_industry", "market_cap_usd"]
+                    "industry", "gics_industry", "market_cap_usd", "isin"]
 
 
 class EodhdRefused(RuntimeError):
@@ -65,6 +65,7 @@ class RealSources:
             folder.mkdir(parents=True, exist_ok=True)
         self._meta = json.loads(self.meta_path.read_text()) if self.meta_path.exists() else {}
         self._fx_monthly: Optional[pd.DataFrame] = None
+        self._universe: Optional[pd.DataFrame] = None
         self._purge_old_days()
 
     def _purge_old_days(self) -> None:
@@ -81,6 +82,8 @@ class RealSources:
         """One row per company from the market index, plus the local extra listings (markets
         the index does not hold: Mexico, Chile, Argentina)."""
         import os
+        if self._universe is not None:           # the holdings check and the scan both ask
+            return self._universe.copy()
         from .. import market_index as mi
         here = os.getcwd()
         os.chdir(REPO_ROOT)                      # the index location is repo-relative
@@ -97,7 +100,8 @@ class RealSources:
                               ignore_index=True)
         frame = frame[~frame["name"].fillna("").str.contains(ADR_PATTERN, case=False, regex=True)]
         frame = frame[frame.yahoo_ticker.fillna("") != ""]
-        return frame.drop_duplicates("yahoo_ticker").reset_index(drop=True)
+        self._universe = frame.drop_duplicates("yahoo_ticker").reset_index(drop=True)
+        return self._universe.copy()
 
     # ---------------------------------------------------------------- daily prices
     def _download(self, tickers, **kwargs):
@@ -108,9 +112,12 @@ class RealSources:
             close, volume = close.to_frame(tickers[0]), volume.to_frame(tickers[0])
         return close, volume
 
-    def daily(self, tickers: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """A year of daily closes and volumes. Batches of 80, each cached for the day."""
-        folder, batch = self.day_dir / "prices", 80
+    def daily(self, tickers: list[str], *, cache: str = "prices") -> tuple[pd.DataFrame, pd.DataFrame]:
+        """A year of daily closes and volumes. Batches of 80, each cached for the day. ``cache``
+        names the day-cache folder: a second, smaller request (the holdings check) must use its
+        own, because a changed ticker list empties the folder it is given."""
+        folder, batch = self.day_dir / cache, 80
+        folder.mkdir(parents=True, exist_ok=True)
         manifest = folder / "tickers.json"
         if manifest.exists() and json.loads(manifest.read_text()) != tickers:
             shutil.rmtree(folder); folder.mkdir(parents=True)

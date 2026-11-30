@@ -111,6 +111,21 @@ chip_ai_extra:
 
 financial_sectors: [Financial Services, Financials, Financial]
 
+# The weekly holdings check. The owner's single stocks (from the git-ignored
+# data/local/bargain_scan/holdings.csv) are scored on the screen's own measures. A holding is
+# "worth a look: possible switch" only when a company on the bargain list, in the same sector or
+# the same region, is better on ALL THREE measures below, by at least these margins. A measure
+# either company lacks means no flag: "could not compare" is not "weaker". The fall from the
+# one-year high is shown for both and decides nothing: a bigger fall is not better or worse.
+holdings:
+  enabled: true
+  forecast_margin_pts: 5.0        # change in next year's profit forecast, percentage points
+  valuation_margin_pts: 15.0      # price / expected profit against the company's own average, points
+  upside_margin_pts: 15.0         # analysts' price target above the price, points
+  min_measures: 3                 # of the three, how many both companies must have
+  min_analysts_alternative: 3
+  breakeven_band_pct: 2.0
+
 # The optional "why it fell" line. Written by Claude Code on the owner's machine under the
 # subscription login; never through the paid API (the step refuses to run if an API key is set).
 why:
