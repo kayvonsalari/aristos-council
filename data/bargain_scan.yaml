@@ -1,0 +1,138 @@
+# BARGAIN-SCAN-1 - the weekly bargain scan's rule. See docs/BARGAIN_SCAN.md.
+# Everything the scan decides on is here; nothing personal is (which companies the owner holds
+# lives in the git-ignored data/local/bargain_scan/owned.txt).
+version: 1
+
+thresholds:
+  min_fall_pct: 25.0              # last close at least this far below the highest daily close of the past year
+  min_price_days: 150             # fewer daily closes than this: not evaluated
+  max_price_age_days: 7           # last close older than this: not evaluated
+  liquidity_days: 60              # median traded value over this many trading days ...
+  min_median_traded_eur: 250000   # ... must reach this (the only size rule: there is no minimum company size)
+  max_debt_to_operating_profit: 2.0
+  max_forecast_cut_pct: -5.0      # next-year profit forecast may not be cut by more than this
+  min_pe_years_average: 3         # usable years needed to form the company's own average
+  min_pe_years_keep: 5            # usable years needed to stay on the list
+  pe_cap: 80.0                    # a past year above this counts as this
+  pe_floor: 3.0                   # a past year below this is ignored
+  week_drop_pct: 10.0             # "fell 10% or more this week"
+  not_checked_weeks_before_drop: 4
+
+units:
+  fundamentals_cost: 10           # EODHD units per company lookup
+  per_run_stop: 500               # hard stop per run; leftovers carry over, largest falls first
+  monthly_cap: 20000              # the owner's own cap; resets on the 1st of each month
+  history_max_age_days: 400       # a stored profit history older than this is looked up again
+
+# Listing country (as in the market index) -> region. A company whose home country (from Yahoo)
+# is outside `home_countries` is dropped, as in the one-off runs.
+regions:
+  US: [US]
+  UK: [GB]
+  Europe ex UK: [SE, DE, FR, IT, "NO", ES, CH, FI, DK, NL]
+  South Korea: [KR]
+  South America: [BR, MX, CL, AR]
+
+home_countries:
+  US: [United States]
+  UK: [United Kingdom]
+  South Korea: [South Korea]
+  South America: [Brazil, Mexico, Chile, Colombia, Peru, Argentina]
+  Europe ex UK: [Germany, France, Switzerland, Sweden, Italy, Netherlands, Spain, Denmark, Norway,
+                 Finland, Ireland, Belgium, Luxembourg, Austria, Portugal, Jersey, Guernsey,
+                 Isle of Man, Iceland, Greece, Poland, Czech Republic, Czechia, Hungary, Monaco,
+                 Malta, Cyprus, Liechtenstein, Estonia, Latvia, Lithuania, Romania, Bulgaria,
+                 Croatia, Slovenia, Slovakia, Gibraltar]
+# Legal seats that say nothing about where the business is: keep the listing's region.
+offshore_seats: [Jersey, Guernsey, Isle of Man, Luxembourg]
+
+# Never on the list, whatever the numbers say.
+exclusions:
+  - ticker: 033500.KQ
+    name: Dongsung FineTec
+    reason: reported to have overstated 2022-23 profit; excluded by the owner (2026-11-24)
+
+# Chip and AI companies stay IN the list and are flagged. The index industry label and the name
+# pattern catch most; these are the ones a label misses, each checked by hand.
+chip_names:
+  - nvidia
+  - broadcom
+  - asml
+  - qualcomm
+  - micron
+  - intel corp
+  - advanced micro
+  - arm holdings
+  - infineon
+  - stmicro
+  - nxp semi
+  - marvell
+  - lam research
+  - applied materials
+  - kla corp
+  - asm international
+  - besi
+  - be semiconductor
+  - aixtron
+  - soitec
+  - nordic semiconductor
+  - texas instruments
+  - analog devices
+  - microchip
+  - on semiconductor
+  - monolithic power
+  - teradyne
+  - entegris
+  - globalfoundries
+  - skyworks
+  - qorvo
+  - lattice semi
+  - credo
+  - astera
+  - synopsys
+  - cadence design
+chip_ai_extra:
+  VACN.SW: chip supply chain      # VAT Group: vacuum valves, mainly for chip factories
+  005930.KO: chip                 # Samsung Electronics
+  TPE.XETRA: chip supply chain    # PVA TePla
+  COTN.SW: chip supply chain      # Comet
+  353200.KO: chip supply chain    # Daeduck Electronics
+  009150.KO: chip supply chain    # Samsung Electro-Mechanics
+  357780.KQ: chip supply chain
+  036830.KQ: chip supply chain
+  005290.KQ: chip supply chain
+  104830.KQ: chip supply chain
+  014680.KO: chip supply chain
+  110990.KQ: chip supply chain
+  298040.KO: AI-related           # transformers for AI data centres
+  103590.KO: AI-related
+  018260.KO: AI-related           # Samsung SDS
+  001820.KO: AI-related
+
+financial_sectors: [Financial Services, Financials, Financial]
+
+# The weekly holdings check. The owner's single stocks (from the git-ignored
+# data/local/bargain_scan/holdings.csv) are scored on the screen's own measures. A holding is
+# "worth a look: possible switch" only when a company on the bargain list, in the same sector or
+# the same region, is better on ALL THREE measures below, by at least these margins. A measure
+# either company lacks means no flag: "could not compare" is not "weaker". The fall from the
+# one-year high is shown for both and decides nothing: a bigger fall is not better or worse.
+holdings:
+  enabled: true
+  forecast_margin_pts: 5.0        # change in next year's profit forecast, percentage points
+  valuation_margin_pts: 15.0      # price / expected profit against the company's own average, points
+  upside_margin_pts: 15.0         # analysts' price target above the price, points
+  min_measures: 3                 # of the three, how many both companies must have
+  min_analysts_alternative: 3
+  breakeven_band_pct: 2.0
+
+# The optional "why it fell" line. Written by Claude Code on the owner's machine under the
+# subscription login; never through the paid API (the step refuses to run if an API key is set).
+why:
+  enabled: true
+  max_lines: 12
+  model: sonnet
+  timeout_seconds: 240
+
+todoist:
+  project: Finances
